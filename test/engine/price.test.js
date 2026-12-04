@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { compileRuleSet } from "../../src/engine/compile.js";
+import { prepare, priceCart } from "../../src/engine/price.js";
+
+const line = (sku, category, unitPrice, qty = 1) => ({ sku, category, unitPrice, qty });
+
+describe("priceCart", () => {
+  const shirtsAndCap = compileRuleSet(1, {
+    rules: [
+      { id: "BUNDLE-2SHIRT-CAP", type: "bundle_price", items: [{ sku: "shirt", qty: 2 }, { sku: "cap", qty: 1 }], price: 4000 },
+      { id: "SHIRT-20", type: "percent_off", target: { sku: "shirt" }, percent: 20 },
+      { id: "CAP-800", type: "fixed_off", target: { sku: "cap" }, amount: 800 },
+    ],
+  });
+  const cart = { lines: [line("shirt", "apparel", 2000, 2), line("cap", "accessories", 1000)] };
+
+  it("beats a largest-saving-first greedy on the shirts-and-cap cart (4000 vs 3400)", () => {
+    // Greedy: repeatedly take the single biggest saving that still fits.
+    const plan = prepare(shirtsAndCap, cart, {});
+    const left = new Map(plan.table.skus.map((s) => [s.idx, s.qty]));
+    let saving = 0;
+    for (const c of [...plan.itemCands].sort((a, b) => b.saving - a.saving)) {
+      while (c.use.every(([j, k]) => left.get(j) >= k)) {
+        for (const [j, k] of c.use) left.set(j, left.get(j) - k);
+        saving += c.saving;
+      }
+    }
+    expect(plan.table.gross - saving).toBe(4000);
+    expect(priceCart(shirtsAndCap, cart, {}).total).toBe(3400);
+  });
+
+  it("is deterministic and independent of line order (except for line output order)", () => {
+    const a = priceCart(shirtsAndCap, cart, {});
+    const b = priceCart(shirtsAndCap, cart, {});
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+
+    const reversed = priceCart(shirtsAndCap, { lines: [...cart.lines].reverse() }, {});
+    expect(reversed.total).toBe(a.total);
+    expect(reversed.trace).toEqual(a.trace);
+    expect(reversed.lines.map((l) => l.sku)).toEqual(["cap", "shirt"]);
+  });
+
+  it("refunds a returned line's net amount", () => {
+    const rs = compileRuleSet(1, { rules: [{ id: "SAVE-1000", type: "order_threshold", minSubtotal: 3000, amount: 1000 }] });
+    const r = priceCart(rs, { lines: [line("lamp", "home", 1000), line("rug", "home", 1000), line("vase", "home", 1000)] }, {});
+    const vase = r.lines.find((l) => l.sku === "vase");
+    expect(vase.gross - vase.orderShare).toBe(666);
+    expect(vase.net).toBe(666);
+  });
+
+  it("treats excluded rules as limit_reached and reprices without them", () => {
+    const rs = compileRuleSet(4, {
+      rules: [
+        { id: "WELCOME", type: "once_per_customer_per_30_days", benefit: { type: "fixed_off", target: { sku: "latte" }, amount: 150 } },
+        { id: "LATTE-50", type: "fixed_off", target: { sku: "latte" }, amount: 50 },
+      ],
+    });
+    const c = { lines: [line("latte", "coffee", 400)] };
+    expect(priceCart(rs, c, { customerId: "u1" }).total).toBe(250);
+
+    const denied = priceCart(rs, c, { customerId: "u1" }, { exclude: ["WELCOME"] });
+    expect(denied.total).toBe(350);
+    expect(denied.trace.rejected).toEqual([{ rule: "WELCOME", reason: "limit_reached" }]);
+    expect(denied.trace.applied.map((a) => a.rule)).toEqual(["LATTE-50"]);
+  });
+
+  it("never lets an order discount push the total below zero", () => {
+    const rs = compileRuleSet(1, {
+      rules: [
+        { id: "HALF", type: "percent_off", target: { category: "x" }, percent: 90 },
+        { id: "BIG-ORDER", type: "order_threshold", minSubtotal: 0, amount: 5000 },
+      ],
+    });
+    const r = priceCart(rs, { lines: [line("a", "x", 1000, 2), line("b", "x", 500)] }, {});
+    expect(r.total).toBe(0);
+    expect(r.lines.every((l) => l.net === 0)).toBe(true);
+    expect(r.orderDiscount).toBe(250); // only what was left after item discounts
+  });
+
+  it("still explores exact ties when the per-unit bound is fractional", () => {
+    // The bundle saves 100 over 3 units (33.3 per unit) and ties the single 100 off.
+    // The greedy seed takes FIXED first; the bundle only wins if the bound rounds up.
+    const rs = compileRuleSet(1, {
+      rules: [
+        { id: "X-BUNDLE", type: "bundle_price", items: [{ sku: "a", qty: 1 }, { sku: "b", qty: 1 }, { sku: "c", qty: 1 }], price: 200, priority: 1 },
+        { id: "Y-FIXED", type: "fixed_off", target: { sku: "a" }, amount: 100 },
+      ],
+    });
+    const r = priceCart(rs, { lines: [line("a", "x", 100), line("b", "x", 100), line("c", "x", 100)] }, {});
+    expect(r.total).toBe(200);
+    expect(r.trace.applied.map((a) => a.rule)).toEqual(["X-BUNDLE"]);
+    expect(r.trace.rejected).toEqual([{ rule: "Y-FIXED", reason: "worse_total" }]);
+  });
+
+  it("breaks ties at a zero total with the rule list, not with the item saving", () => {
+    // Any choice ends at 0, because the order voucher covers the rest. HALF ranks
+    // better than BUNDLE, so it should be the one on the receipt.
+    const rs = compileRuleSet(1, {
+      rules: [
+        { id: "VOUCHER", type: "order_threshold", minSubtotal: 0, amount: 100, priority: 2 },
+        { id: "HALF", type: "percent_off", target: { sku: "a" }, percent: 10, priority: 1 },
+        { id: "BUNDLE", type: "bundle_price", items: [{ sku: "a", qty: 1 }], price: 0 },
+      ],
+    });
+    const r = priceCart(rs, { lines: [line("a", "x", 100)] }, {});
+    expect(r.total).toBe(0);
+    expect(r.trace.applied).toEqual([
+      { rule: "VOUCHER", units: [], saving: 90 },
+      { rule: "HALF", units: ["a#1"], saving: 10 },
+    ]);
+  });
+
+  it("only looks at rules the cart can reach", () => {
+    const rs = compileRuleSet(1, {
+      rules: [
+        { id: "OTHER", type: "percent_off", target: { sku: "elsewhere" }, percent: 10 },
+        { id: "MINE", type: "percent_off", target: { sku: "a" }, percent: 10 },
+      ],
+    });
+    const r = priceCart(rs, { lines: [line("a", "x", 1000)] }, {});
+    expect(r.trace.applied.map((a) => a.rule)).toEqual(["MINE"]);
+    expect(r.trace.rejected).toEqual([]);
+  });
+
+  it("returns the best solution found and flags it when the node budget runs out", () => {
+    const rules = [];
+    for (let i = 0; i < 12; i++) {
+      rules.push({ id: `P${i}`, type: "percent_off", target: { category: "x" }, percent: 5 + i, exclusivityGroup: `g${i % 4}` });
+      rules.push({ id: `B${i}`, type: "buy_x_get_y", target: { category: "x" }, buy: 1 + (i % 3), get: 1, exclusivityGroup: `g${(i + 1) % 4}` });
+    }
+    const rs = compileRuleSet(1, { rules });
+    const c = { lines: Array.from({ length: 6 }, (_, i) => line(`s${i}`, "x", 300 + 170 * i, 3)) };
+
+    const full = priceCart(rs, c, {});
+    const cut = priceCart(rs, c, {}, { nodeBudget: 25 });
+    expect(cut.trace.budgetExhausted).toBe(true);
+    expect(cut.trace.nodes).toBeLessThanOrEqual(25);
+    expect(cut.total).toBeGreaterThanOrEqual(full.total);
+    expect(cut.lines.reduce((s, l) => s + l.net, 0)).toBe(cut.total);
+    // node budget, not a clock: an exhausted search still replays identically
+    expect(JSON.stringify(priceCart(rs, c, {}, { nodeBudget: 25 }))).toBe(JSON.stringify(cut));
+    expect(cut.trace.rejected.some((r) => r.reason === "budget_exhausted")).toBe(true);
+  });
+});
