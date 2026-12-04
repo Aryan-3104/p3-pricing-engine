@@ -1,0 +1,17 @@
+{
+  "name": "p3-pricing-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Promotion and pricing engine: exact best-price search, versioned rule sets, once-per-30-days redemptions",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
