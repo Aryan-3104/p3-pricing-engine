@@ -148,7 +148,7 @@ Notes added after building, to record where the implementation departs from the 
 
   Key 2 is new. When an order discount covers whatever is left, many item solutions tie at 0. Without key 2 a weaker, better-ranked item deal plus the voucher would beat a stronger deal that makes the voucher unnecessary. With key 2, within one choice of group-only rules, keys 1 and 2 reduce to "largest item saving". That keeps each search a plain maximisation that splits into components.
 - **[A2], percent orders.** A percent `order_threshold` is also taken of the gross subtotal.
-- **Stackable** is accepted only on `percent_off`, `fixed_off` and `order_threshold`. A stackable bundle or buy-x-get-y would still have to consume units.
+- **Stackable** is accepted only on `percent_off`, `fixed_off` and `order_threshold`, or a wrapper around one of them. A stackable bundle or buy-x-get-y would still have to consume units.
 - **Group-only choices.** A stackable or order-level rule whose exclusivity group no other matched rule uses is simply on (or, for non-stackable order rules, simply a candidate). The ones that share a group become choices:
   - A config is a subset of the contested stackables, times "no group for an order rule, or one of the groups that contested order rules are in". Each config runs one search.
   - Every order rule that leaves the same item problem is scored on that search's result: the free ones on the config with no group taken, and those of the chosen group on its config.
@@ -176,19 +176,20 @@ Notes added after building, to record where the implementation departs from the 
 
 ### Measured [A4]
 
-On a 12-core laptop, with generated data (`scripts/generate.js`: 200 skus, 20 categories, a mix of every rule type, 20% of rules in 25 groups, 12% of eligible rules stackable):
+On a 12-core laptop, with generated data (`scripts/generate.js`: 200 skus, 20 categories, a mix of every rule type, 20% of rules in 25 groups, 12% of eligible rules stackable), 5000 carts and the default seed (42) unless noted:
 
 | | |
 |---|---|
-| engine, 500 rules, 5000 carts | p50 0.16 ms, p95 1.3 ms, p99 3.3 ms, max 15 ms; largest search 20,358 nodes (p99 621); none flagged |
-| engine, 1000 rules | p95 71 ms; 7% flagged |
-| engine, 2000 rules | p95 131 ms; 82% flagged (mostly the 256-config cap: every group is crowded) |
+| engine, 500 rules | p50 0.16 ms, p95 1.3 ms, p99 3.3 ms, max 15 ms; largest search 20,358 nodes (p99 621); none flagged |
+| engine, 1000 rules | p95 25 ms; 35% flagged, all by the 256-config cap |
+| engine, 2000 rules | p95 109 ms; 89% flagged, all by the 256-config cap: every group is crowded |
+| engine, seed 7 | 500 rules: 9 carts flagged, all by the node budget; 1000 rules: p95 69 ms, 7% flagged (264 carts by the node budget, 98 by the config cap) |
 | stack through nginx, 4 clients | 439 quotes/s, p50 6.3 ms, p95 23 ms, p99 50 ms |
-| stack, 32 clients | about 530 quotes/s, both replicas CPU-bound |
+| stack, 32 clients | 580 to 630 quotes/s over two runs, both replicas CPU-bound |
 | publish mid-load | the second replica switched within 10 ms (300 ms with both replicas saturated), by NOTIFY; every quote replayed identically |
 | redemption race | 50 of 50 cross-replica races gave the offer to exactly one redemption |
 
-The node budget stays at 50,000. At the 500-rule target, no generated cart came close, and p95 is far below 50 ms. Larger rule sets with crowded groups mostly hit the config cap first. Folding the group-only choices into the search would be the next step there.
+The node budget stays at 50,000. At the 500-rule target, p95 is far below 50 ms and the budget rarely runs out: never with the default seed, for 9 of 5000 carts with seed 7. Larger rule sets flag more carts, and how many depends heavily on the rule set: with the default seed every flagged cart at 1000 and 2000 rules hit the config cap, while with seed 7 at 1000 rules most ran out of nodes instead. Folding the group-only choices into the search would be the next step for the cap.
 
 ### Cuts
 
