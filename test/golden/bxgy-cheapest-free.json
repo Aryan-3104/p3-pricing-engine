@@ -1,0 +1,26 @@
+{
+  "description": "Buy 2 get 1 across a category: the cheapest unit of the group is free, so the best group is green + two reds (a red is free, worth 300).",
+  "rules": [{ "id": "SOCKS-B2G1", "type": "buy_x_get_y", "target": { "category": "socks" }, "buy": 2, "get": 1 }],
+  "cart": {
+    "lines": [
+      { "sku": "sock-red", "category": "socks", "unitPrice": 300, "qty": 2 },
+      { "sku": "sock-blue", "category": "socks", "unitPrice": 200, "qty": 1 },
+      { "sku": "sock-green", "category": "socks", "unitPrice": 500, "qty": 1 }
+    ]
+  },
+  "cases": [
+    {
+      "name": "one group, most valuable free unit",
+      "context": {},
+      "expect": {
+        "total": 1000,
+        "applied": [{ "rule": "SOCKS-B2G1", "units": ["sock-green#1", "sock-red#1", "sock-red#2"], "saving": 300 }],
+        "lines": [
+          { "sku": "sock-red", "gross": 600, "itemDiscount": 300, "net": 300 },
+          { "sku": "sock-blue", "gross": 200, "itemDiscount": 0, "net": 200 },
+          { "sku": "sock-green", "gross": 500, "itemDiscount": 0, "net": 500 }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "description": "A stackable 10% adds on top of buy-1-get-1, computed on the gross price, but the free tee can't go below zero.",
+  "rules": [
+    { "id": "LOYALTY-10", "type": "percent_off", "target": { "category": "apparel" }, "percent": 10, "stackable": true },
+    { "id": "TEE-BOGO", "type": "buy_x_get_y", "target": { "sku": "tee" }, "buy": 1, "get": 1 }
+  ],
+  "cart": { "lines": [{ "sku": "tee", "category": "apparel", "unitPrice": 1000, "qty": 2 }] },
+  "cases": [
+    {
+      "name": "stack then clamp at zero",
+      "context": {},
+      "expect": {
+        "total": 900,
+        "applied": [
+          { "rule": "LOYALTY-10", "units": ["tee#1"], "saving": 100 },
+          { "rule": "TEE-BOGO", "units": ["tee#1", "tee#2"], "saving": 1000 }
+        ],
+        "rejected": [],
+        "lines": [{ "sku": "tee", "gross": 2000, "itemDiscount": 1100, "net": 900 }]
+      }
+    }
+  ]
+}

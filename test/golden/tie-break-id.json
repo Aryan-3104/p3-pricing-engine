@@ -1,0 +1,19 @@
+{
+  "description": "Same total and same priority: the smaller rule id wins.",
+  "rules": [
+    { "id": "ZED-500", "type": "fixed_off", "target": { "sku": "mug" }, "amount": 500 },
+    { "id": "ALPHA-HALF", "type": "percent_off", "target": { "sku": "mug" }, "percent": 50 }
+  ],
+  "cart": { "lines": [{ "sku": "mug", "category": "kitchen", "unitPrice": 1000, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "id decides",
+      "context": {},
+      "expect": {
+        "total": 500,
+        "applied": [{ "rule": "ALPHA-HALF", "units": ["mug#1"], "saving": 500 }],
+        "rejected": [{ "rule": "ZED-500", "reason": "worse_total" }]
+      }
+    }
+  ]
+}

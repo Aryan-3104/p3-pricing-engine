@@ -1,0 +1,29 @@
+{
+  "description": "Half price coffee on the third visit of the month; the till sends visitNumberThisMonth.",
+  "rules": [
+    {
+      "id": "THIRD-VISIT-HALF",
+      "type": "nth_visit_in_month",
+      "nth": 3,
+      "benefit": { "type": "percent_off", "target": { "category": "coffee" }, "percent": 50 }
+    }
+  ],
+  "cart": { "lines": [{ "sku": "latte", "category": "coffee", "unitPrice": 400, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "third visit",
+      "context": { "visitNumberThisMonth": 3 },
+      "expect": { "total": 200, "applied": [{ "rule": "THIRD-VISIT-HALF", "units": ["latte#1"], "saving": 200 }], "rejected": [] }
+    },
+    {
+      "name": "second visit",
+      "context": { "visitNumberThisMonth": 2 },
+      "expect": { "total": 400, "applied": [], "rejected": [{ "rule": "THIRD-VISIT-HALF", "reason": "not_matched" }] }
+    },
+    {
+      "name": "visit unknown",
+      "context": {},
+      "expect": { "total": 400, "rejected": [{ "rule": "THIRD-VISIT-HALF", "reason": "not_matched" }] }
+    }
+  ]
+}

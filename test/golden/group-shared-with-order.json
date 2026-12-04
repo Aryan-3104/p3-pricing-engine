@@ -1,0 +1,20 @@
+{
+  "description": "An order-level rule and an item rule share a group; the search compares both ways and the order rule gives the lower total.",
+  "rules": [
+    { "id": "MEMBER-15", "type": "percent_off", "target": { "category": "apparel" }, "percent": 15, "exclusivityGroup": "member" },
+    { "id": "MEMBER-SPEND-1000", "type": "order_threshold", "minSubtotal": 5000, "amount": 1000, "exclusivityGroup": "member" }
+  ],
+  "cart": { "lines": [{ "sku": "jeans", "category": "apparel", "unitPrice": 3000, "qty": 2 }] },
+  "cases": [
+    {
+      "name": "order rule wins the group",
+      "context": {},
+      "expect": {
+        "total": 5000,
+        "applied": [{ "rule": "MEMBER-SPEND-1000", "units": [], "saving": 1000 }],
+        "rejected": [{ "rule": "MEMBER-15", "reason": "exclusive_with:MEMBER-SPEND-1000" }],
+        "lines": [{ "sku": "jeans", "gross": 6000, "itemDiscount": 0, "orderShare": 1000, "net": 5000 }]
+      }
+    }
+  ]
+}

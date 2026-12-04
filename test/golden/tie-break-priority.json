@@ -1,0 +1,23 @@
+{
+  "description": "Three rules give the same total; the highest priority wins.",
+  "rules": [
+    { "id": "A-HALF", "type": "percent_off", "target": { "sku": "mug" }, "percent": 50, "priority": 1 },
+    { "id": "B-500", "type": "fixed_off", "target": { "sku": "mug" }, "amount": 500, "priority": 3 },
+    { "id": "C-500", "type": "fixed_off", "target": { "sku": "mug" }, "amount": 500, "priority": 2 }
+  ],
+  "cart": { "lines": [{ "sku": "mug", "category": "kitchen", "unitPrice": 1000, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "priority decides",
+      "context": {},
+      "expect": {
+        "total": 500,
+        "applied": [{ "rule": "B-500", "units": ["mug#1"], "saving": 500 }],
+        "rejected": [
+          { "rule": "C-500", "reason": "worse_total" },
+          { "rule": "A-HALF", "reason": "worse_total" }
+        ]
+      }
+    }
+  ]
+}

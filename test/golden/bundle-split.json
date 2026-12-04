@@ -1,0 +1,28 @@
+{
+  "description": "A bundle's saving (650 - 500 = 150) is spread over its units in proportion to their prices: 69, 35, 46.",
+  "rules": [
+    { "id": "MEAL-500", "type": "bundle_price", "items": [{ "sku": "burger", "qty": 1 }, { "sku": "fries", "qty": 1 }, { "sku": "cola", "qty": 1 }], "price": 500 }
+  ],
+  "cart": {
+    "lines": [
+      { "sku": "burger", "category": "food", "unitPrice": 300, "qty": 2 },
+      { "sku": "fries", "category": "food", "unitPrice": 200, "qty": 1 },
+      { "sku": "cola", "category": "drinks", "unitPrice": 150, "qty": 1 }
+    ]
+  },
+  "cases": [
+    {
+      "name": "one bundle, second burger at full price",
+      "context": {},
+      "expect": {
+        "total": 800,
+        "applied": [{ "rule": "MEAL-500", "units": ["burger#1", "cola#1", "fries#1"], "saving": 150 }],
+        "lines": [
+          { "sku": "burger", "gross": 600, "itemDiscount": 69, "net": 531 },
+          { "sku": "fries", "gross": 200, "itemDiscount": 46, "net": 154 },
+          { "sku": "cola", "gross": 150, "itemDiscount": 35, "net": 115 }
+        ]
+      }
+    }
+  ]
+}

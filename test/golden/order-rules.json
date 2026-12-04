@@ -1,0 +1,28 @@
+{
+  "description": "Thresholds compare against the gross subtotal. At most one non-stackable order rule applies; stackable ones add.",
+  "rules": [
+    { "id": "SPEND-5000-10PCT", "type": "order_threshold", "minSubtotal": 5000, "percent": 10 },
+    { "id": "SPEND-3000-300", "type": "order_threshold", "minSubtotal": 3000, "amount": 300 },
+    { "id": "SPEND-10000-2000", "type": "order_threshold", "minSubtotal": 10000, "amount": 2000 },
+    { "id": "APP-ORDER-100", "type": "order_threshold", "minSubtotal": 1000, "amount": 100, "stackable": true }
+  ],
+  "cart": { "lines": [{ "sku": "jacket", "category": "apparel", "unitPrice": 6000, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "best single threshold plus the stackable one",
+      "context": {},
+      "expect": {
+        "total": 5300,
+        "applied": [
+          { "rule": "APP-ORDER-100", "units": [], "saving": 100 },
+          { "rule": "SPEND-5000-10PCT", "units": [], "saving": 600 }
+        ],
+        "rejected": [
+          { "rule": "SPEND-10000-2000", "reason": "not_matched" },
+          { "rule": "SPEND-3000-300", "reason": "worse_total" }
+        ],
+        "lines": [{ "sku": "jacket", "gross": 6000, "itemDiscount": 0, "orderShare": 700, "net": 5300 }]
+      }
+    }
+  ]
+}

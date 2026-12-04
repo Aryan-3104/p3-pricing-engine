@@ -1,0 +1,22 @@
+{
+  "description": "Stackable savings are additive with a non-stackable one on the same unit (both on the gross price).",
+  "rules": [
+    { "id": "CAP-20", "type": "percent_off", "target": { "sku": "cap" }, "percent": 20 },
+    { "id": "ACC-10", "type": "percent_off", "target": { "category": "accessories" }, "percent": 10, "stackable": true }
+  ],
+  "cart": { "lines": [{ "sku": "cap", "category": "accessories", "unitPrice": 1000, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "20% plus 10%",
+      "context": {},
+      "expect": {
+        "total": 700,
+        "applied": [
+          { "rule": "ACC-10", "units": ["cap#1"], "saving": 100 },
+          { "rule": "CAP-20", "units": ["cap#1"], "saving": 200 }
+        ],
+        "rejected": []
+      }
+    }
+  ]
+}

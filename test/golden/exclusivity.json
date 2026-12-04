@@ -1,0 +1,28 @@
+{
+  "description": "WINTER-30 and CLEARANCE-50 share an exclusivity group, so at most one of them applies; 30% on both coats beats 50% on the old one.",
+  "rules": [
+    { "id": "WINTER-30", "type": "percent_off", "target": { "category": "coats" }, "percent": 30, "exclusivityGroup": "seasonal", "priority": 1 },
+    { "id": "CLEARANCE-50", "type": "percent_off", "target": { "sku": "coat-old" }, "percent": 50, "exclusivityGroup": "seasonal" },
+    { "id": "COATS-500", "type": "fixed_off", "target": { "category": "coats" }, "amount": 500 }
+  ],
+  "cart": {
+    "lines": [
+      { "sku": "coat-new", "category": "coats", "unitPrice": 10000, "qty": 1 },
+      { "sku": "coat-old", "category": "coats", "unitPrice": 4000, "qty": 1 }
+    ]
+  },
+  "cases": [
+    {
+      "name": "one rule per group",
+      "context": {},
+      "expect": {
+        "total": 9800,
+        "applied": [{ "rule": "WINTER-30", "units": ["coat-new#1", "coat-old#1"], "saving": 4200 }],
+        "rejected": [
+          { "rule": "CLEARANCE-50", "reason": "exclusive_with:WINTER-30" },
+          { "rule": "COATS-500", "reason": "worse_total" }
+        ]
+      }
+    }
+  ]
+}

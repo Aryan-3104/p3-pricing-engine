@@ -1,0 +1,23 @@
+{
+  "description": "A once-per-30-days offer needs a known customer. Quotes apply it optimistically; the claim is taken at redemption.",
+  "rules": [
+    {
+      "id": "WELCOME-150",
+      "type": "once_per_customer_per_30_days",
+      "benefit": { "type": "fixed_off", "target": { "sku": "latte" }, "amount": 150 }
+    }
+  ],
+  "cart": { "lines": [{ "sku": "latte", "category": "coffee", "unitPrice": 400, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "known customer",
+      "context": { "customerId": "cust-1" },
+      "expect": { "total": 250, "applied": [{ "rule": "WELCOME-150", "units": ["latte#1"], "saving": 150 }] }
+    },
+    {
+      "name": "anonymous",
+      "context": {},
+      "expect": { "total": 400, "rejected": [{ "rule": "WELCOME-150", "reason": "not_matched" }] }
+    }
+  ]
+}

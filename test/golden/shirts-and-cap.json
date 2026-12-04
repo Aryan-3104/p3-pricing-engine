@@ -1,0 +1,32 @@
+{
+  "description": "Greedy (largest saving first) takes the bundle and lands on 4000; the optimum is 3400 with two separate rules.",
+  "rules": [
+    { "id": "BUNDLE-2SHIRT-CAP", "type": "bundle_price", "items": [{ "sku": "shirt", "qty": 2 }, { "sku": "cap", "qty": 1 }], "price": 4000 },
+    { "id": "SHIRT-20", "type": "percent_off", "target": { "sku": "shirt" }, "percent": 20 },
+    { "id": "CAP-800", "type": "fixed_off", "target": { "sku": "cap" }, "amount": 800 }
+  ],
+  "cart": {
+    "lines": [
+      { "sku": "shirt", "category": "apparel", "unitPrice": 2000, "qty": 2 },
+      { "sku": "cap", "category": "accessories", "unitPrice": 1000, "qty": 1 }
+    ]
+  },
+  "cases": [
+    {
+      "name": "optimum beats greedy",
+      "context": {},
+      "expect": {
+        "total": 3400,
+        "applied": [
+          { "rule": "CAP-800", "units": ["cap#1"], "saving": 800 },
+          { "rule": "SHIRT-20", "units": ["shirt#1", "shirt#2"], "saving": 800 }
+        ],
+        "rejected": [{ "rule": "BUNDLE-2SHIRT-CAP", "reason": "worse_total" }],
+        "lines": [
+          { "sku": "shirt", "gross": 4000, "itemDiscount": 800, "orderShare": 0, "net": 3200 },
+          { "sku": "cap", "gross": 1000, "itemDiscount": 800, "orderShare": 0, "net": 200 }
+        ]
+      }
+    }
+  ]
+}
