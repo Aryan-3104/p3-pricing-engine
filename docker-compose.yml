@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: p3
+      POSTGRES_PASSWORD: p3
+      POSTGRES_DB: p3
+    ports:
+      - "127.0.0.1:55432:5432" # not 5432, to stay clear of a local postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U p3 -d p3"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
