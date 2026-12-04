@@ -132,3 +132,64 @@ Why this is safe across replicas: the advisory lock is held in Postgres, not in 
 Out of scope: authentication, tax, multi-currency, rule start/end dates, a returns API (refund amounts are derivable from stored line `net`), clawing back a threshold discount when a return drops the order below it, the Level 3 "rule simulation" feature, and a rule-editing UI.
 
 If time runs short, cut in this order and record the cut here: (1) memoisation and component splitting (correctness stays, latency suffers), (2) the publish-mid-load harness, (3) nginx with 2 replicas (single replica still shows the advisory lock is DB-side). Level 1 (all rule types, exclusivity, golden carts, trace) is never cut.
+
+## 10. As built
+
+Notes added after building, to record where the implementation departs from the draft above and what was measured. Sections 1 to 9 are left as written.
+
+### Amendments
+
+- **Tie-break.** The draft compares applied-rule lists. The comparator (`compareSolutions` in `src/engine/price.js`) uses these keys in order:
+  1. lower total;
+  2. *if both totals are 0, the larger item saving*;
+  3. more applications of better-ranked rules, compared rank by rank (the same as comparing the sorted lists; an order rule with nothing left to take doesn't count);
+  4. fewer group-only choices, then better-ranked ones;
+  5. the multiplicity vector.
+
+  Key 2 is new. When an order discount covers whatever is left, many item solutions tie at 0. Without key 2 a weaker, better-ranked item deal plus the voucher would beat a stronger deal that makes the voucher unnecessary. With key 2, within one choice of group-only rules, keys 1 and 2 reduce to "largest item saving". That keeps each search a plain maximisation that splits into components.
+- **[A2], percent orders.** A percent `order_threshold` is also taken of the gross subtotal.
+- **Stackable** is accepted only on `percent_off`, `fixed_off` and `order_threshold`. A stackable bundle or buy-x-get-y would still have to consume units.
+- **Group-only choices.** A stackable or order-level rule whose exclusivity group no other matched rule uses is simply on (or, for non-stackable order rules, simply a candidate). The ones that share a group become choices:
+  - A config is a subset of the contested stackables, times "no group for an order rule, or one of the groups that contested order rules are in". Each config runs one search.
+  - Every order rule that leaves the same item problem is scored on that search's result: the free ones on the config with no group taken, and those of the chosen group on its config.
+  - An order rule that saves no more than a better-ranked one in the same set is dropped, since it can never win.
+  - Configs are searched best-first by a lower bound on their total, and the loop stops once the next bound is above the best total found. Ties are still searched, so this is exact.
+  - At most 256 configs. Past that, the lowest-ranked stackables stay off and the result is flagged.
+- **Search details.**
+  - The memo stores an upper bound per state (position, counts, group owners), not an exact best: a pruned subtree has no exact best.
+  - Among candidates using exactly the same units without a group, only the best one is kept.
+  - A group only one rule uses is dropped from the search.
+  - Component answers are cached per quote by signature, so parts that don't change between configs are solved once.
+- **buy_x_get_y.** At most 500 multisets per rule. Past that, the rule uses price-ordered windows (sort and group) and the result is flagged in `trace.budgetExhausted`, which means "not proven optimal" whatever the cause. On adversarial single-category carts the totals matched those from a 2000 cap, at 3 to 20 times less latency.
+- **Data model.**
+  - `quotes` also stores subtotal and both discounts.
+  - `active_version` exists from the start with a NULL version, and quotes answer 503 until the first publish.
+  - A trigger refuses UPDATE and DELETE on `rule_sets`.
+  - `claims` has `redemption_id` and an `EXPIRED` status.
+  - `redemptions` stores the final lines, the denied rules and `expires_at`.
+- **Redemptions are one transaction, not one per limited rule.**
+  - Lock the quote, then every limited rule the cart can reach (not just the ones the quote used, because a reprice can switch to another), in ascending lock-key order so concurrent redemptions can't deadlock. Then check, reprice if needed, and insert.
+  - Confirm takes the same locks. Otherwise a claim could be confirmed just after it lapsed, while someone else was claiming the rule.
+  - Liveness uses `clock_timestamp()`, not `now()`: `now()` is the transaction start, which can be well before a lock was granted.
+  - Instead of `UNIQUE (quote_id)`, a partial unique index allows one *live* redemption per quote. A retry still gets the same redemption, and a quote whose reservation lapsed can be redeemed again.
+- **Publish** answers 422 for a stored version that doesn't compile, and leaves the pointer alone. Rolling back is publishing an older version.
+
+### Measured [A4]
+
+On a 12-core laptop, with generated data (`scripts/generate.js`: 200 skus, 20 categories, a mix of every rule type, 20% of rules in 25 groups, 12% of eligible rules stackable):
+
+| | |
+|---|---|
+| engine, 500 rules, 5000 carts | p50 0.16 ms, p95 1.3 ms, p99 3.3 ms, max 15 ms; largest search 20,358 nodes (p99 621); none flagged |
+| engine, 1000 rules | p95 71 ms; 7% flagged |
+| engine, 2000 rules | p95 131 ms; 82% flagged (mostly the 256-config cap: every group is crowded) |
+| stack through nginx, 4 clients | 439 quotes/s, p50 6.3 ms, p95 23 ms, p99 50 ms |
+| stack, 32 clients | about 530 quotes/s, both replicas CPU-bound |
+| publish mid-load | the second replica switched within 10 ms (300 ms with both replicas saturated), by NOTIFY; every quote replayed identically |
+| redemption race | 50 of 50 cross-replica races gave the offer to exactly one redemption |
+
+The node budget stays at 50,000. At the 500-rule target, no generated cart came close, and p95 is far below 50 ms. Larger rule sets with crowded groups mostly hit the config cap first. Folding the group-only choices into the search would be the next step there.
+
+### Cuts
+
+None of the section 9 list was cut: memoisation and component splitting, the publish-mid-load harness and nginx with two replicas are all in.
