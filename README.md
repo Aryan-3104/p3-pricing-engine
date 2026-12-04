@@ -25,6 +25,9 @@ Configuration is by environment (or a `.env` file, see [.env.example](.env.examp
 | POST | `/quotes` | price `{ cart, context }` under the active version and store the quote |
 | GET | `/quotes/:id` | a stored quote |
 | GET | `/quotes/:id/replay` | price the stored cart again under the quote's own version and compare hashes |
+| POST | `/redemptions` | redeem `{ quoteId }`: claim its once-per-30-days rules, repricing without any the customer already used (201; 200 with the same redemption on a retry) |
+| GET | `/redemptions/:id` | a redemption: status, claims, denied rules, final lines and trace |
+| POST | `/redemptions/:id/confirm` | RESERVED to CONFIRMED; 409 once the 15 minute reservation has lapsed |
 | GET | `/health` | replica id, active version, database status |
 
 Every response carries an `X-Replica` header.

@@ -1,8 +1,11 @@
 import express from "express";
+import { z } from "zod";
 import { parseRuleSet, priceCart, quoteRequestSchema, RuleSetError } from "../engine/index.js";
 import { silentLogger } from "../log.js";
+import { confirm, redeem } from "../redemptions.js";
 import { isUnavailable } from "../store/db.js";
 import { getQuote, insertQuote } from "../store/quotes.js";
+import { getRedemption } from "../store/redemptions.js";
 import { getActiveRuleSet, getRuleSet, insertRuleSet, publish } from "../store/ruleSets.js";
 import { sha256 } from "./canonical.js";
 
@@ -25,10 +28,26 @@ function versionParam(raw) {
   return Number(raw);
 }
 
-function quoteIdParam(raw) {
-  if (!UUID.test(raw)) throw notFound(`quote ${raw}`);
+function idParam(raw, what) {
+  if (!UUID.test(raw)) throw notFound(`${what} ${raw}`);
   return raw.toLowerCase();
 }
+
+const redemptionRequestSchema = z.strictObject({ quoteId: z.string().regex(UUID, "must be a uuid") });
+
+// A RESERVED redemption past its expiry is EXPIRED, whether or not anything has marked it yet.
+const redemptionBody = (r) => ({
+  id: r.id,
+  quoteId: r.quoteId,
+  status: r.lapsed ? "EXPIRED" : r.status,
+  customerId: r.customerId,
+  claims: r.claims,
+  denied: r.denied,
+  createdAt: r.createdAt,
+  expiresAt: r.expiresAt,
+  confirmedAt: r.confirmedAt,
+  ...r.result,
+});
 
 /**
  * The HTTP API. Everything it needs comes in, so tests can run several
@@ -115,20 +134,52 @@ export function createApp({ pool, snapshots, replica, log = silentLogger }) {
   });
 
   app.get("/quotes/:id", async (req, res) => {
-    const q = await getQuote(pool, quoteIdParam(req.params.id));
+    const q = await getQuote(pool, idParam(req.params.id, "quote"));
     if (q === null) throw notFound(`quote ${req.params.id}`);
     res.json({ id: q.id, createdAt: q.createdAt, cart: q.cart, context: q.context, ...q.result });
   });
 
   // Prices the stored cart again under the quote's own version and compares.
   app.get("/quotes/:id/replay", async (req, res) => {
-    const q = await getQuote(pool, quoteIdParam(req.params.id));
+    const q = await getQuote(pool, idParam(req.params.id, "quote"));
     if (q === null) throw notFound(`quote ${req.params.id}`);
     const rs = await snapshots.compiled(q.version);
     const replayed = priceCart(rs, q.cart, q.context);
     const storedHash = sha256(q.result);
     const replayHash = sha256(replayed);
     res.json({ id: q.id, version: q.version, identical: storedHash === replayHash, storedHash, replayHash, result: replayed });
+  });
+
+  // ---- redemptions ----------------------------------------------------------
+
+  // 201 for a new redemption, 200 with the existing one on a retry.
+  app.post("/redemptions", async (req, res) => {
+    const parsed = redemptionRequestSchema.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, "invalid_request", { issues: issuesOf(parsed.error) });
+    const quoteId = parsed.data.quoteId.toLowerCase();
+    const out = await redeem({ pool, snapshots, quoteId });
+    if (out === null) throw notFound(`quote ${quoteId}`);
+    res
+      .status(out.created ? 201 : 200)
+      .location(`/redemptions/${out.redemption.id}`)
+      .json(redemptionBody(out.redemption));
+  });
+
+  app.get("/redemptions/:id", async (req, res) => {
+    const id = idParam(req.params.id, "redemption");
+    const r = await getRedemption(pool, id);
+    if (r === null) throw notFound(`redemption ${id}`);
+    res.json(redemptionBody(r));
+  });
+
+  app.post("/redemptions/:id/confirm", async (req, res) => {
+    const id = idParam(req.params.id, "redemption");
+    const out = await confirm({ pool, redemptionId: id });
+    if (out === null) throw notFound(`redemption ${id}`);
+    if (out.outcome === "expired") {
+      throw new HttpError(409, "reservation_expired", { redemption: redemptionBody(out.redemption) });
+    }
+    res.json(redemptionBody(out.redemption));
   });
 
   // ---- errors ---------------------------------------------------------------

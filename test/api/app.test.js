@@ -34,6 +34,12 @@ describe("api without a database", () => {
     expect(r.headers.get("x-replica")).toBe("r1");
   });
 
+  it("fails closed on a redemption: no claim, no offer", async () => {
+    const r = await call(url, "POST", "/redemptions", { quoteId: "6f1c2a4e-0000-4000-8000-000000000000" });
+    expect(r.status).toBe(503);
+    expect(r.body.error).toBe("database_unavailable");
+  });
+
   it("reports itself degraded on /health", async () => {
     const r = await call(url, "GET", "/health");
     expect(r.status).toBe(503);
