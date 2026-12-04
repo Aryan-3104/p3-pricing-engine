@@ -1,0 +1,36 @@
+{
+  "description": "100 off a bagel on the 5th visit, and a one-off 250 welcome off the order. The welcome can only take what is left, so it never goes below zero.",
+  "rules": [
+    { "id": "VISIT-5-BAGEL", "type": "nth_visit_in_month", "nth": 5, "benefit": { "type": "fixed_off", "target": { "sku": "bagel" }, "amount": 100 } },
+    { "id": "WELCOME-ORDER", "type": "once_per_customer_per_30_days", "benefit": { "type": "order_threshold", "minSubtotal": 0, "amount": 250 } }
+  ],
+  "cart": { "lines": [{ "sku": "bagel", "category": "bakery", "unitPrice": 300, "qty": 1 }] },
+  "cases": [
+    {
+      "name": "fifth visit, known customer: 300 - 100, then the welcome takes the last 200",
+      "context": { "customerId": "c1", "visitNumberThisMonth": 5 },
+      "expect": {
+        "total": 0,
+        "applied": [
+          { "rule": "VISIT-5-BAGEL", "units": ["bagel#1"], "saving": 100 },
+          { "rule": "WELCOME-ORDER", "units": [], "saving": 200 }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "name": "fourth visit: only the welcome",
+      "context": { "customerId": "c1", "visitNumberThisMonth": 4 },
+      "expect": {
+        "total": 50,
+        "applied": [{ "rule": "WELCOME-ORDER", "units": [], "saving": 250 }],
+        "rejected": [{ "rule": "VISIT-5-BAGEL", "reason": "not_matched" }]
+      }
+    },
+    {
+      "name": "fifth visit, anonymous: no welcome without a customer",
+      "context": { "visitNumberThisMonth": 5 },
+      "expect": { "total": 200, "rejected": [{ "rule": "WELCOME-ORDER", "reason": "not_matched" }] }
+    }
+  ]
+}

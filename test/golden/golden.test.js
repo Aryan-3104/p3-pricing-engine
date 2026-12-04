@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { cartSchema, compileRuleSet, contextSchema, priceCart } from "../../src/engine/index.js";
 
-// Golden carts: hand-computed scenarios. Each file holds rules, one cart and
-// one or more contexts with the expected total, trace and lines.
+// Golden carts: hand-computed scenarios. Each file holds rules and one or more
+// cases, each with a context and the expected total, trace and lines. A case
+// prices the file's cart unless it brings its own.
 const dir = dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
@@ -14,9 +15,9 @@ const files = readdirSync(dir)
 describe.each(files)("golden %s", (file) => {
   const golden = JSON.parse(readFileSync(join(dir, file), "utf8"));
   const rs = compileRuleSet(1, { rules: golden.rules });
-  const cart = cartSchema.parse(golden.cart);
 
   it.each(golden.cases.map((c) => [c.name, c]))("%s", (_, c) => {
+    const cart = cartSchema.parse(c.cart ?? golden.cart);
     const result = priceCart(rs, cart, contextSchema.parse(c.context));
     const e = c.expect;
 

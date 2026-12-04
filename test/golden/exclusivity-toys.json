@@ -1,0 +1,32 @@
+{
+  "description": "20% off toys and buy-one-get-one on toys share the group 'promo', so a cart gets one or the other, never both.",
+  "rules": [
+    { "id": "TOYS-20", "type": "percent_off", "target": { "category": "toys" }, "percent": 20, "exclusivityGroup": "promo" },
+    { "id": "BOGO-TOYS", "type": "buy_x_get_y", "target": { "category": "toys" }, "buy": 1, "get": 1, "exclusivityGroup": "promo" }
+  ],
+  "cases": [
+    {
+      "name": "two cars: one free (1000) beats 20% (400)",
+      "cart": { "lines": [{ "sku": "car", "category": "toys", "unitPrice": 1000, "qty": 2 }] },
+      "context": {},
+      "expect": { "total": 1000, "rejected": [{ "rule": "TOYS-20", "reason": "exclusive_with:BOGO-TOYS" }] }
+    },
+    {
+      "name": "one car: no pair, so 20%",
+      "cart": { "lines": [{ "sku": "car", "category": "toys", "unitPrice": 1000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 800, "rejected": [{ "rule": "BOGO-TOYS", "reason": "not_matched" }] }
+    },
+    {
+      "name": "two cars and a ball: the ball can't take 20% once the group is used",
+      "cart": {
+        "lines": [
+          { "sku": "car", "category": "toys", "unitPrice": 1000, "qty": 2 },
+          { "sku": "ball", "category": "toys", "unitPrice": 300, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 1300, "rejected": [{ "rule": "TOYS-20", "reason": "exclusive_with:BOGO-TOYS" }] }
+    }
+  ]
+}

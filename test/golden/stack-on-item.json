@@ -1,0 +1,34 @@
+{
+  "description": "A stackable 5% member discount on top of a non-stackable 200 off the lamp, both on the gross price.",
+  "rules": [
+    { "id": "MEMBER-5", "type": "percent_off", "target": { "category": "home" }, "percent": 5, "stackable": true },
+    { "id": "LAMP-200", "type": "fixed_off", "target": { "sku": "lamp" }, "amount": 200 }
+  ],
+  "cases": [
+    {
+      "name": "both on the lamp: 1000 - 200 - 50",
+      "cart": { "lines": [{ "sku": "lamp", "category": "home", "unitPrice": 1000, "qty": 1 }] },
+      "context": {},
+      "expect": {
+        "total": 750,
+        "applied": [
+          { "rule": "LAMP-200", "units": ["lamp#1"], "saving": 200 },
+          { "rule": "MEMBER-5", "units": ["lamp#1"], "saving": 50 }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "name": "only the member discount on a rug",
+      "cart": { "lines": [{ "sku": "rug", "category": "home", "unitPrice": 3000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 2850, "applied": [{ "rule": "MEMBER-5", "units": ["rug#1"], "saving": 150 }], "rejected": [] }
+    },
+    {
+      "name": "a 100 lamp: together they would pass zero, so the total stops at 0",
+      "cart": { "lines": [{ "sku": "lamp", "category": "home", "unitPrice": 100, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 0 }
+    }
+  ]
+}

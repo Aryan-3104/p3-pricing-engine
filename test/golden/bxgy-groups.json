@@ -1,0 +1,60 @@
+{
+  "description": "Buy 2 get 1 on tees. The engine picks which units go together: grouping equal prices frees more than mixing them.",
+  "rules": [{ "id": "B2G1-TEES", "type": "buy_x_get_y", "target": { "category": "tees" }, "buy": 2, "get": 1 }],
+  "cases": [
+    {
+      "name": "three of one tee, one free",
+      "cart": { "lines": [{ "sku": "tee-a", "category": "tees", "unitPrice": 1000, "qty": 3 }] },
+      "context": {},
+      "expect": { "total": 2000, "applied": [{ "rule": "B2G1-TEES", "units": ["tee-a#1", "tee-a#2", "tee-a#3"], "saving": 1000 }] }
+    },
+    {
+      "name": "four prices: group the three dearest so the free one is 600, not 400",
+      "cart": {
+        "lines": [
+          { "sku": "tee-a", "category": "tees", "unitPrice": 1000, "qty": 1 },
+          { "sku": "tee-b", "category": "tees", "unitPrice": 800, "qty": 1 },
+          { "sku": "tee-c", "category": "tees", "unitPrice": 600, "qty": 1 },
+          { "sku": "tee-d", "category": "tees", "unitPrice": 400, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 2200, "applied": [{ "rule": "B2G1-TEES", "units": ["tee-a#1", "tee-b#1", "tee-c#1"], "saving": 600 }] }
+    },
+    {
+      "name": "two groups: 1000+500 free beats mixing (500+500)",
+      "cart": {
+        "lines": [
+          { "sku": "tee-a", "category": "tees", "unitPrice": 1000, "qty": 3 },
+          { "sku": "tee-b", "category": "tees", "unitPrice": 500, "qty": 3 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 3000 }
+    },
+    {
+      "name": "a mug in the cart is not a tee and pays full price",
+      "cart": {
+        "lines": [
+          { "sku": "tee-a", "category": "tees", "unitPrice": 1000, "qty": 3 },
+          { "sku": "mug", "category": "kitchen", "unitPrice": 500, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": {
+        "total": 2500,
+        "applied": [{ "rule": "B2G1-TEES", "units": ["tee-a#1", "tee-a#2", "tee-a#3"], "saving": 1000 }],
+        "lines": [
+          { "sku": "tee-a", "net": 2000 },
+          { "sku": "mug", "net": 500 }
+        ]
+      }
+    },
+    {
+      "name": "two units are not enough",
+      "cart": { "lines": [{ "sku": "tee-a", "category": "tees", "unitPrice": 1000, "qty": 2 }] },
+      "context": {},
+      "expect": { "total": 2000, "applied": [], "rejected": [{ "rule": "B2G1-TEES", "reason": "not_matched" }] }
+    }
+  ]
+}

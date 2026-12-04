@@ -1,0 +1,59 @@
+{
+  "description": "Two non-stackable order rules: 500 off from 5000, or 8% off from 10000. At most one applies; the larger wins. 960 over lines of 7000 and 5000 splits 560 / 400.",
+  "rules": [
+    { "id": "SPEND-5000-500", "type": "order_threshold", "minSubtotal": 5000, "amount": 500 },
+    { "id": "SPEND-10000-8PCT", "type": "order_threshold", "minSubtotal": 10000, "percent": 8 }
+  ],
+  "cases": [
+    {
+      "name": "one short of the first threshold",
+      "cart": { "lines": [{ "sku": "desk", "category": "office", "unitPrice": 4999, "qty": 1 }] },
+      "context": {},
+      "expect": {
+        "total": 4999,
+        "applied": [],
+        "rejected": [
+          { "rule": "SPEND-10000-8PCT", "reason": "not_matched" },
+          { "rule": "SPEND-5000-500", "reason": "not_matched" }
+        ]
+      }
+    },
+    {
+      "name": "exactly the first threshold",
+      "cart": { "lines": [{ "sku": "desk", "category": "office", "unitPrice": 5000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 4500, "rejected": [{ "rule": "SPEND-10000-8PCT", "reason": "not_matched" }] }
+    },
+    {
+      "name": "exactly the second threshold: 800 beats 500",
+      "cart": { "lines": [{ "sku": "desk", "category": "office", "unitPrice": 10000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 9200, "rejected": [{ "rule": "SPEND-5000-500", "reason": "worse_total" }] }
+    },
+    {
+      "name": "8% of 12000 spread over two lines",
+      "cart": {
+        "lines": [
+          { "sku": "desk", "category": "office", "unitPrice": 7000, "qty": 1 },
+          { "sku": "chair", "category": "office", "unitPrice": 5000, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": {
+        "total": 11040,
+        "applied": [{ "rule": "SPEND-10000-8PCT", "units": [], "saving": 960 }],
+        "rejected": [{ "rule": "SPEND-5000-500", "reason": "worse_total" }],
+        "lines": [
+          { "sku": "desk", "orderShare": 560, "net": 6440 },
+          { "sku": "chair", "orderShare": 400, "net": 4600 }
+        ]
+      }
+    },
+    {
+      "name": "8% of 30000",
+      "cart": { "lines": [{ "sku": "sofa", "category": "living", "unitPrice": 30000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 27600 }
+    }
+  ]
+}

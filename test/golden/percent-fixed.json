@@ -1,0 +1,95 @@
+{
+  "description": "Item rules by category and by sku. 10% of 2999 is 299.9, rounded down to 299. A fixed 300 off a 200 sock stops at 200. Rules the cart can't reach are not traced.",
+  "rules": [
+    { "id": "P10-SHOES", "type": "percent_off", "target": { "category": "shoes" }, "percent": 10 },
+    { "id": "F300-SOCKS", "type": "fixed_off", "target": { "sku": "socks" }, "amount": 300 }
+  ],
+  "cases": [
+    {
+      "name": "percent rounds down",
+      "cart": { "lines": [{ "sku": "runner", "category": "shoes", "unitPrice": 2999, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 2700, "applied": [{ "rule": "P10-SHOES", "units": ["runner#1"], "saving": 299 }], "rejected": [] }
+    },
+    {
+      "name": "fixed off never below zero",
+      "cart": { "lines": [{ "sku": "socks", "category": "hosiery", "unitPrice": 200, "qty": 2 }] },
+      "context": {},
+      "expect": { "total": 0, "applied": [{ "rule": "F300-SOCKS", "units": ["socks#1", "socks#2"], "saving": 400 }], "rejected": [] }
+    },
+    {
+      "name": "both rules on different skus: 11500 - 900 - 1000",
+      "cart": {
+        "lines": [
+          { "sku": "runner", "category": "shoes", "unitPrice": 5000, "qty": 2 },
+          { "sku": "socks", "category": "hosiery", "unitPrice": 500, "qty": 3 }
+        ]
+      },
+      "context": {},
+      "expect": {
+        "total": 9600,
+        "applied": [
+          { "rule": "F300-SOCKS", "units": ["socks#1", "socks#2", "socks#3"], "saving": 900 },
+          { "rule": "P10-SHOES", "units": ["runner#1", "runner#2"], "saving": 1000 }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "name": "one of each: 3500 - 300 - 300",
+      "cart": {
+        "lines": [
+          { "sku": "socks", "category": "hosiery", "unitPrice": 500, "qty": 1 },
+          { "sku": "runner", "category": "shoes", "unitPrice": 3000, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 2900 }
+    },
+    {
+      "name": "nothing reachable",
+      "cart": { "lines": [{ "sku": "hat", "category": "headwear", "unitPrice": 1000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 1000, "applied": [], "rejected": [] }
+    },
+    {
+      "name": "30-line cart: 30 x (1000 - 100)",
+      "cart": {
+        "lines": [
+          { "sku": "shoe-01", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-02", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-03", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-04", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-05", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-06", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-07", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-08", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-09", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-10", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-11", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-12", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-13", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-14", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-15", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-16", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-17", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-18", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-19", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-20", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-21", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-22", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-23", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-24", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-25", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-26", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-27", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-28", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-29", "category": "shoes", "unitPrice": 1000, "qty": 1 },
+          { "sku": "shoe-30", "category": "shoes", "unitPrice": 1000, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 27000, "rejected": [] }
+    }
+  ]
+}

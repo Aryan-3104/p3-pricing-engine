@@ -1,0 +1,87 @@
+{
+  "description": "30-line carts, the size the latency target is set for. 5% off groceries; 2000 off orders from 50000.",
+  "rules": [
+    { "id": "GROCERY-5", "type": "percent_off", "target": { "category": "grocery" }, "percent": 5 },
+    { "id": "SPEND-50000", "type": "order_threshold", "minSubtotal": 50000, "amount": 2000 }
+  ],
+  "cases": [
+    {
+      "name": "30 x 2000: 60000 - 30 x 100 - 2000",
+      "cart": {
+        "lines": [
+          {"sku": "g01", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g02", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g03", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g04", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g05", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g06", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g07", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g08", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g09", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g10", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g11", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g12", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g13", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g14", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g15", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g16", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g17", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g18", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g19", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g20", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g21", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g22", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g23", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g24", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g25", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g26", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g27", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g28", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g29", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "g30", "category": "grocery", "unitPrice": 2000, "qty": 1}
+        ]
+      },
+      "context": {},
+      "expect": { "total": 55000, "rejected": [] }
+    },
+    {
+      "name": "prices 100 to 3000: 46500 - 2325, under the threshold",
+      "cart": {
+        "lines": [
+          {"sku": "r01", "category": "grocery", "unitPrice": 100, "qty": 1},
+          {"sku": "r02", "category": "grocery", "unitPrice": 200, "qty": 1},
+          {"sku": "r03", "category": "grocery", "unitPrice": 300, "qty": 1},
+          {"sku": "r04", "category": "grocery", "unitPrice": 400, "qty": 1},
+          {"sku": "r05", "category": "grocery", "unitPrice": 500, "qty": 1},
+          {"sku": "r06", "category": "grocery", "unitPrice": 600, "qty": 1},
+          {"sku": "r07", "category": "grocery", "unitPrice": 700, "qty": 1},
+          {"sku": "r08", "category": "grocery", "unitPrice": 800, "qty": 1},
+          {"sku": "r09", "category": "grocery", "unitPrice": 900, "qty": 1},
+          {"sku": "r10", "category": "grocery", "unitPrice": 1000, "qty": 1},
+          {"sku": "r11", "category": "grocery", "unitPrice": 1100, "qty": 1},
+          {"sku": "r12", "category": "grocery", "unitPrice": 1200, "qty": 1},
+          {"sku": "r13", "category": "grocery", "unitPrice": 1300, "qty": 1},
+          {"sku": "r14", "category": "grocery", "unitPrice": 1400, "qty": 1},
+          {"sku": "r15", "category": "grocery", "unitPrice": 1500, "qty": 1},
+          {"sku": "r16", "category": "grocery", "unitPrice": 1600, "qty": 1},
+          {"sku": "r17", "category": "grocery", "unitPrice": 1700, "qty": 1},
+          {"sku": "r18", "category": "grocery", "unitPrice": 1800, "qty": 1},
+          {"sku": "r19", "category": "grocery", "unitPrice": 1900, "qty": 1},
+          {"sku": "r20", "category": "grocery", "unitPrice": 2000, "qty": 1},
+          {"sku": "r21", "category": "grocery", "unitPrice": 2100, "qty": 1},
+          {"sku": "r22", "category": "grocery", "unitPrice": 2200, "qty": 1},
+          {"sku": "r23", "category": "grocery", "unitPrice": 2300, "qty": 1},
+          {"sku": "r24", "category": "grocery", "unitPrice": 2400, "qty": 1},
+          {"sku": "r25", "category": "grocery", "unitPrice": 2500, "qty": 1},
+          {"sku": "r26", "category": "grocery", "unitPrice": 2600, "qty": 1},
+          {"sku": "r27", "category": "grocery", "unitPrice": 2700, "qty": 1},
+          {"sku": "r28", "category": "grocery", "unitPrice": 2800, "qty": 1},
+          {"sku": "r29", "category": "grocery", "unitPrice": 2900, "qty": 1},
+          {"sku": "r30", "category": "grocery", "unitPrice": 3000, "qty": 1}
+        ]
+      },
+      "context": {},
+      "expect": { "total": 44175, "rejected": [{ "rule": "SPEND-50000", "reason": "not_matched" }] }
+    }
+  ]
+}

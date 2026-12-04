@@ -1,0 +1,55 @@
+{
+  "description": "Phone 48000 + case 4000 for 50000 (saves 2000) against 10% off a case (saves 400). A spare case still gets the 10%.",
+  "rules": [
+    { "id": "BUNDLE-PHONE-CASE", "type": "bundle_price", "items": [{ "sku": "phone", "qty": 1 }, { "sku": "case", "qty": 1 }], "price": 50000 },
+    { "id": "CASE-10", "type": "percent_off", "target": { "sku": "case" }, "percent": 10 }
+  ],
+  "cases": [
+    {
+      "name": "bundle beats the case discount",
+      "cart": {
+        "lines": [
+          { "sku": "phone", "category": "electronics", "unitPrice": 48000, "qty": 1 },
+          { "sku": "case", "category": "accessories", "unitPrice": 4000, "qty": 1 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 50000, "rejected": [{ "rule": "CASE-10", "reason": "worse_total" }] }
+    },
+    {
+      "name": "bundle plus 10% on the second case: 56000 - 2000 - 400",
+      "cart": {
+        "lines": [
+          { "sku": "phone", "category": "electronics", "unitPrice": 48000, "qty": 1 },
+          { "sku": "case", "category": "accessories", "unitPrice": 4000, "qty": 2 }
+        ]
+      },
+      "context": {},
+      "expect": {
+        "total": 53600,
+        "applied": [
+          { "rule": "BUNDLE-PHONE-CASE", "units": ["case#1", "phone#1"], "saving": 2000 },
+          { "rule": "CASE-10", "units": ["case#2"], "saving": 400 }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "name": "no phone, no bundle",
+      "cart": { "lines": [{ "sku": "case", "category": "accessories", "unitPrice": 4000, "qty": 1 }] },
+      "context": {},
+      "expect": { "total": 3600, "rejected": [{ "rule": "BUNDLE-PHONE-CASE", "reason": "not_matched" }] }
+    },
+    {
+      "name": "bundle twice",
+      "cart": {
+        "lines": [
+          { "sku": "phone", "category": "electronics", "unitPrice": 48000, "qty": 2 },
+          { "sku": "case", "category": "accessories", "unitPrice": 4000, "qty": 2 }
+        ]
+      },
+      "context": {},
+      "expect": { "total": 100000, "rejected": [{ "rule": "CASE-10", "reason": "worse_total" }] }
+    }
+  ]
+}
