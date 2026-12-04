@@ -113,6 +113,29 @@ describe("priceCart", () => {
     ]);
   });
 
+  it("picks the better-ranked order rule when both would take the total to zero", () => {
+    // 100 is left after the 90% item discount. Either order rule clears it, so the
+    // totals tie at 0 and rank decides, even though BIG has the larger discount.
+    const rs = compileRuleSet(1, {
+      rules: [
+        { id: "A-90", type: "percent_off", target: { sku: "a" }, percent: 90, priority: 5 },
+        { id: "SMALL", type: "order_threshold", minSubtotal: 0, amount: 150, priority: 2 },
+        { id: "BIG", type: "order_threshold", minSubtotal: 0, amount: 500, priority: 1 },
+        { id: "TINY", type: "order_threshold", minSubtotal: 0, amount: 120, priority: 0 },
+      ],
+    });
+    const r = priceCart(rs, { lines: [line("a", "x", 1000)] }, {});
+    expect(r.total).toBe(0);
+    expect(r.trace.applied.map((a) => [a.rule, a.saving])).toEqual([
+      ["A-90", 900],
+      ["SMALL", 100],
+    ]);
+    expect(r.trace.rejected).toEqual([
+      { rule: "BIG", reason: "worse_total" },
+      { rule: "TINY", reason: "worse_total" },
+    ]);
+  });
+
   it("only looks at rules the cart can reach", () => {
     const rs = compileRuleSet(1, {
       rules: [

@@ -1,4 +1,4 @@
-import { relevantRules } from "./compile.js";
+import { compareIds, relevantRules } from "./compile.js";
 import { buildSkuTable, conditionMet, itemCandidates, orderDiscount, targets, unitSaving } from "./candidates.js";
 import { spread, sum } from "./money.js";
 import { solveSplit } from "./components.js";
@@ -27,12 +27,21 @@ export function priceCart(rs, cart, context = {}, options = {}) {
   const budget = { nodes: 0, limit: options.nodeBudget ?? DEFAULT_NODE_BUDGET, exhausted: false };
   const cache = new Map(); // component answers, shared by every group-only config of this quote
 
+  // Most promising configs first. Once a config's floor is above the best
+  // total found, it and every config after it can't even tie: stop there.
+  const queue = plan.configs
+    .map((config, i) => {
+      const problem = configProblem(plan, config);
+      return { problem, floor: totalFloor(plan, problem), i };
+    })
+    .sort((a, b) => a.floor - b.floor || a.i - b.i);
+
   let best = null;
-  for (const config of plan.configs) {
-    const problem = configProblem(plan, config);
+  for (const { problem, floor } of queue) {
+    if (best !== null && floor > best.total) break;
     const { value, mult } = solveSplit(problem.search, budget, cache);
     const items = scoreItems(plan, problem, value, mult);
-    for (const order of orderOptions(plan, config)) {
+    for (const order of orderOptions(plan, problem.config)) {
       const candidate = solution(plan, items, order);
       if (best === null || compareSolutions(candidate, best) < 0) best = candidate;
     }
@@ -41,15 +50,39 @@ export function priceCart(rs, cart, context = {}, options = {}) {
 }
 
 /**
- * Which non-stackable order rule (index into plan.choiceOrders, -1 for none)
- * to try on top of a config's item solution. A "free" order rule has no
+ * A lower bound on any total a config can reach: every unit gets the best
+ * saving per unit any of its candidates offers, and every order rule it could
+ * use takes its full discount. Integer: a candidate's per-unit value is
+ * rounded up.
+ */
+function totalFloor(plan, problem) {
+  const { counts, cands } = problem.search;
+  const perUnit = new Array(counts.length).fill(0);
+  for (const c of cands) {
+    const v = Math.ceil(c.value / c.size);
+    for (const [j] of c.use) if (v > perUnit[j]) perUnit[j] = v;
+  }
+  let items = problem.base;
+  for (let j = 0; j < counts.length; j++) items += counts[j] * perUnit[j];
+  let orders = sum(problem.stackOrders.map((o) => o.discount));
+  let choice = 0;
+  for (const o of orderOptions(plan, problem.config)) if (o >= 0) choice = Math.max(choice, plan.choiceOrders[o].discount);
+  orders += choice;
+  return Math.max(0, plan.table.gross - items - orders);
+}
+
+/**
+ * Which non-stackable order rules (indexes into plan.choiceOrders, -1 for
+ * none) to score on a config's item solution. A config that leaves every
+ * group to the item rules tries no order rule and each "free" one (no
  * exclusivity group that anything else matched uses, so it can't change the
- * item problem: all of them are scored on the same item solution instead of
- * each getting its own config. With dozens of thresholds met that's the
- * difference between one search and dozens.
+ * item problem). A config that hands one group to an order rule tries each
+ * contested order rule of that group: they all leave the same item problem.
+ * Either way one search serves them all, which with dozens of thresholds met
+ * is the difference between one search and dozens.
  */
 export function orderOptions(plan, config) {
-  return config.order >= 0 ? [config.order] : [-1, ...plan.freeOrders];
+  return config.group === null ? [-1, ...plan.freeOrders] : config.orders;
 }
 
 /**
@@ -116,10 +149,19 @@ export function prepare(rs, cart, context = {}, options = {}) {
   const fixedOrders = orders.filter((x) => x.rule.stackable && !contested(x));
   const toggles = [...stackables.filter(contested), ...orders.filter((x) => x.rule.stackable && contested(x))].sort(byRank);
   const choiceOrders = orders.filter((x) => !x.rule.stackable);
-  const contestedOrders = choiceOrders.flatMap((x, i) => (contested(x) ? [i] : []));
-  const freeOrders = choiceOrders.flatMap((x, i) => (contested(x) ? [] : [i]));
+  const freeOrders = undominated(
+    choiceOrders,
+    choiceOrders.flatMap((x, i) => (contested(x) ? [] : [i])),
+  );
+  const orderGroups = new Map(); // group -> its contested order rules
+  choiceOrders.forEach((x, i) => {
+    if (!contested(x)) return;
+    if (!orderGroups.has(x.rule.group)) orderGroups.set(x.rule.group, []);
+    orderGroups.get(x.rule.group).push(i);
+  });
+  for (const [group, idxs] of orderGroups) orderGroups.set(group, undominated(choiceOrders, idxs));
 
-  const { configs, capped } = enumerateConfigs(toggles, choiceOrders, contestedOrders);
+  const { configs, capped } = enumerateConfigs(toggles, orderGroups);
   return {
     rs,
     table,
@@ -136,26 +178,44 @@ export function prepare(rs, cart, context = {}, options = {}) {
   };
 }
 
-// Configs: every feasible subset of the toggles, times "no order rule or one
-// of the contested ones". Free order rules are layered on by orderOptions.
-function enumerateConfigs(toggles, choiceOrders, contestedOrders) {
+/**
+ * Order rules scored on the same item solution: one that saves no more than a
+ * better-ranked one can never win. With the better-ranked one the total is as
+ * low or lower; on equal totals it is an application at a better rank, or, if
+ * neither has anything left to take, the better-ranked choice. Indexes come
+ * and go in rank order.
+ */
+function undominated(choiceOrders, idxs) {
+  let best = 0;
+  return idxs.filter((i) => {
+    if (choiceOrders[i].discount <= best) return false;
+    best = choiceOrders[i].discount;
+    return true;
+  });
+}
+
+// Configs: every feasible subset of the toggles, times "no group handed to an
+// order rule, or one of the groups contested order rules are in". The order
+// rules themselves are layered on by orderOptions.
+function enumerateConfigs(toggles, orderGroups) {
+  const groups = [...orderGroups.keys()].sort(compareIds);
   let usable = toggles.length;
-  while (usable > 0 && (contestedOrders.length + 1) * 2 ** usable > MAX_CONFIGS) usable--;
+  while (usable > 0 && (groups.length + 1) * 2 ** usable > MAX_CONFIGS) usable--;
 
   const configs = [];
-  for (const order of [-1, ...contestedOrders]) {
+  for (const group of [null, ...groups]) {
     for (let mask = 0; mask < 2 ** usable; mask++) {
       const on = toggles.map((_, i) => i < usable && (mask & (1 << i)) !== 0);
-      const chosen = [...toggles.filter((_, i) => on[i]), ...(order >= 0 ? [choiceOrders[order]] : [])];
+      const chosen = toggles.filter((_, i) => on[i]);
       // Two different group-only rules can't share a group.
-      const groups = new Set();
+      const taken = new Set(group === null ? [] : [group]);
       let ok = true;
       for (const x of chosen) {
         if (x.rule.group === null) continue;
-        if (groups.has(x.rule.group)) ok = false;
-        groups.add(x.rule.group);
+        if (taken.has(x.rule.group)) ok = false;
+        taken.add(x.rule.group);
       }
-      if (ok) configs.push({ on, order, chosen });
+      if (ok) configs.push({ on, group, orders: group === null ? null : orderGroups.get(group), chosen });
     }
   }
   return { configs, capped: usable < toggles.length };
@@ -183,12 +243,13 @@ export function configProblem(plan, config) {
   for (const st of stack) for (let j = 0; j < m; j++) stSum[j] += st.perSku[j];
   const stOnly = stSum.map((v, j) => Math.min(v, table.skus[j].unitPrice));
 
+  // Groups held by group-only rules: no item candidate of those groups takes part.
   const blocked = new Map();
   for (const x of config.chosen) if (x.rule.group !== null) blocked.set(x.rule.group, x.rule.id);
 
   let cands = [];
   for (const c of plan.itemCands) {
-    if (c.rule.group !== null && blocked.has(c.rule.group)) continue;
+    if (c.rule.group !== null && (blocked.has(c.rule.group) || c.rule.group === config.group)) continue;
     let value = 0;
     c.use.forEach(([j], k) => {
       const price = table.skus[j].unitPrice;

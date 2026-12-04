@@ -4,16 +4,18 @@ import { compileRuleSet } from "../../src/engine/compile.js";
 import { compareSolutions, configProblem, finalize, prepare, priceCart, scoreItems, solution } from "../../src/engine/price.js";
 
 // Every combination of group-only choices: each toggle on or off, times no
-// order rule or any one of them, contested or not. No shortcuts, so it also
-// checks the engine's config enumeration and its free-order layering.
+// order rule or any one of them, contested or not, dominated or not. No
+// shortcuts, so it also checks the engine's config enumeration, its grouping
+// of order rules and its order-rule pruning.
 function allConfigs(plan) {
   const configs = [];
   for (let order = -1; order < plan.choiceOrders.length; order++) {
+    const group = order >= 0 ? plan.choiceOrders[order].rule.group : null;
     for (let mask = 0; mask < 2 ** plan.toggles.length; mask++) {
       const on = plan.toggles.map((_, i) => (mask & (1 << i)) !== 0);
-      const chosen = [...plan.toggles.filter((_, i) => on[i]), ...(order >= 0 ? [plan.choiceOrders[order]] : [])];
-      const groups = chosen.map((x) => x.rule.group).filter((g) => g !== null);
-      if (new Set(groups).size === groups.length) configs.push({ on, order, chosen });
+      const chosen = plan.toggles.filter((_, i) => on[i]);
+      const groups = [...chosen.map((x) => x.rule.group), group].filter((g) => g !== null);
+      if (new Set(groups).size === groups.length) configs.push({ on, order, group, chosen });
     }
   }
   return configs;
@@ -137,7 +139,7 @@ const ties = instanceArb({
   percents: [50, 100],
   amounts: [50, 100],
   bundlePrices: [0, 100, 200, 300],
-  orderAmounts: [100, 200],
+  orderAmounts: [100, 200, 5000], // 5000 saturates: order rules then tie at a zero total
   maxRules: 6,
 });
 
