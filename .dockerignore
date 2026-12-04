@@ -1,0 +1,11 @@
+node_modules
+.git
+.vscode
+.idea
+coverage
+test
+scripts
+docker
+*.log
+.env
+.env.*
