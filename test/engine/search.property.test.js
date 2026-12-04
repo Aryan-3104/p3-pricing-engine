@@ -1,18 +1,35 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { compileRuleSet } from "../../src/engine/compile.js";
-import { compareSolutions, configProblem, finalize, prepare, priceCart, solution } from "../../src/engine/price.js";
+import { compareSolutions, configProblem, finalize, prepare, priceCart, scoreItems, solution } from "../../src/engine/price.js";
 
-// Exhaustive reference: every config of group-only choices, every
-// multiplicity of every candidate. Uses the same candidates and the same
-// comparator as the engine, so it checks the search itself: bound, pruning,
-// tie handling. Golden carts check the arithmetic.
+// Every combination of group-only choices: each toggle on or off, times no
+// order rule or any one of them, contested or not. No shortcuts, so it also
+// checks the engine's config enumeration and its free-order layering.
+function allConfigs(plan) {
+  const configs = [];
+  for (let order = -1; order < plan.choiceOrders.length; order++) {
+    for (let mask = 0; mask < 2 ** plan.toggles.length; mask++) {
+      const on = plan.toggles.map((_, i) => (mask & (1 << i)) !== 0);
+      const chosen = [...plan.toggles.filter((_, i) => on[i]), ...(order >= 0 ? [plan.choiceOrders[order]] : [])];
+      const groups = chosen.map((x) => x.rule.group).filter((g) => g !== null);
+      if (new Set(groups).size === groups.length) configs.push({ on, order, chosen });
+    }
+  }
+  return configs;
+}
+
+// Exhaustive reference: every config, every multiplicity of every candidate
+// (dominated ones included). Uses the same candidates and the same comparator
+// as the engine, so it checks the search itself: bound, pruning, memo,
+// components, dominance, config handling, ties. Golden carts check the arithmetic.
 function bruteForce(rs, cart, context) {
   const plan = prepare(rs, cart, context);
   let best = null;
-  for (const config of plan.configs) {
+  for (const config of allConfigs(plan)) {
     const problem = configProblem(plan, config);
-    const { counts, cands, blocked } = problem.search;
+    const { counts, blocked } = problem.search;
+    const cands = problem.full; // every candidate, dominated ones included
     const left = counts.slice();
     const owner = new Map(blocked);
     const mult = new Map();
@@ -23,7 +40,7 @@ function bruteForce(rs, cart, context) {
 
     const rec = (i, value) => {
       if (i === cands.length) {
-        const sol = solution(plan, problem, value, new Map(mult));
+        const sol = solution(plan, scoreItems(plan, problem, value, new Map(mult)), config.order);
         if (best === null || compareSolutions(sol, best) < 0) best = sol;
         return;
       }

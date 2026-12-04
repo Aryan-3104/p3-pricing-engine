@@ -1,7 +1,7 @@
 import { relevantRules } from "./compile.js";
 import { buildSkuTable, conditionMet, itemCandidates, orderDiscount, targets, unitSaving } from "./candidates.js";
 import { spread, sum } from "./money.js";
-import { solve } from "./solver.js";
+import { solveSplit } from "./components.js";
 
 export const DEFAULT_NODE_BUDGET = 50_000; // [A4]
 export const MAX_CONFIGS = 256;
@@ -25,15 +25,31 @@ const byRank = (a, b) => a.rule.rank - b.rule.rank;
 export function priceCart(rs, cart, context = {}, options = {}) {
   const plan = prepare(rs, cart, context, options);
   const budget = { nodes: 0, limit: options.nodeBudget ?? DEFAULT_NODE_BUDGET, exhausted: false };
+  const cache = new Map(); // component answers, shared by every group-only config of this quote
 
   let best = null;
   for (const config of plan.configs) {
     const problem = configProblem(plan, config);
-    const { value, mult } = solve(problem.search, budget);
-    const candidate = solution(plan, problem, value, mult);
-    if (best === null || compareSolutions(candidate, best) < 0) best = candidate;
+    const { value, mult } = solveSplit(problem.search, budget, cache);
+    const items = scoreItems(plan, problem, value, mult);
+    for (const order of orderOptions(plan, config)) {
+      const candidate = solution(plan, items, order);
+      if (best === null || compareSolutions(candidate, best) < 0) best = candidate;
+    }
   }
   return finalize(plan, best, budget);
+}
+
+/**
+ * Which non-stackable order rule (index into plan.choiceOrders, -1 for none)
+ * to try on top of a config's item solution. A "free" order rule has no
+ * exclusivity group that anything else matched uses, so it can't change the
+ * item problem: all of them are scored on the same item solution instead of
+ * each getting its own config. With dozens of thresholds met that's the
+ * difference between one search and dozens.
+ */
+export function orderOptions(plan, config) {
+  return config.order >= 0 ? [config.order] : [-1, ...plan.freeOrders];
 }
 
 /**
@@ -81,6 +97,7 @@ export function prepare(rs, cart, context = {}, options = {}) {
         truncated ||= res.truncated;
         for (const c of res.cands) {
           c.id = itemCands.length;
+          c.unitsKey = c.use.map(([j, k]) => `${j}x${k}`).join(","); // for dominance
           itemCands.push(c);
         }
         matched = res.cands.length > 0;
@@ -99,8 +116,10 @@ export function prepare(rs, cart, context = {}, options = {}) {
   const fixedOrders = orders.filter((x) => x.rule.stackable && !contested(x));
   const toggles = [...stackables.filter(contested), ...orders.filter((x) => x.rule.stackable && contested(x))].sort(byRank);
   const choiceOrders = orders.filter((x) => !x.rule.stackable);
+  const contestedOrders = choiceOrders.flatMap((x, i) => (contested(x) ? [i] : []));
+  const freeOrders = choiceOrders.flatMap((x, i) => (contested(x) ? [] : [i]));
 
-  const { configs, capped } = enumerateConfigs(toggles, choiceOrders);
+  const { configs, capped } = enumerateConfigs(toggles, choiceOrders, contestedOrders);
   return {
     rs,
     table,
@@ -111,17 +130,20 @@ export function prepare(rs, cart, context = {}, options = {}) {
     fixedOrders,
     toggles,
     choiceOrders,
+    freeOrders,
     configs,
     truncated: truncated || capped,
   };
 }
 
-function enumerateConfigs(toggles, choiceOrders) {
+// Configs: every feasible subset of the toggles, times "no order rule or one
+// of the contested ones". Free order rules are layered on by orderOptions.
+function enumerateConfigs(toggles, choiceOrders, contestedOrders) {
   let usable = toggles.length;
-  while (usable > 0 && (choiceOrders.length + 1) * 2 ** usable > MAX_CONFIGS) usable--;
+  while (usable > 0 && (contestedOrders.length + 1) * 2 ** usable > MAX_CONFIGS) usable--;
 
   const configs = [];
-  for (let order = -1; order < choiceOrders.length; order++) {
+  for (const order of [-1, ...contestedOrders]) {
     for (let mask = 0; mask < 2 ** usable; mask++) {
       const on = toggles.map((_, i) => i < usable && (mask & (1 << i)) !== 0);
       const chosen = [...toggles.filter((_, i) => on[i]), ...(order >= 0 ? [choiceOrders[order]] : [])];
@@ -151,7 +173,11 @@ export function configProblem(plan, config) {
   const { table } = plan;
   const m = table.skus.length;
   const stack = [...plan.fixedStack, ...config.chosen.filter((x) => x.rule.level === "item")].sort(byRank);
-  const orders = [...plan.fixedOrders, ...config.chosen.filter((x) => x.rule.level === "order")].sort(byRank);
+  // Stackable order rules that are on. The non-stackable one is picked per solution.
+  const stackOrders = [
+    ...plan.fixedOrders,
+    ...config.chosen.filter((x) => x.rule.level === "order" && x.rule.stackable),
+  ].sort(byRank);
 
   const stSum = new Array(m).fill(0);
   for (const st of stack) for (let j = 0; j < m; j++) stSum[j] += st.perSku[j];
@@ -160,7 +186,7 @@ export function configProblem(plan, config) {
   const blocked = new Map();
   for (const x of config.chosen) if (x.rule.group !== null) blocked.set(x.rule.group, x.rule.id);
 
-  const cands = [];
+  let cands = [];
   for (const c of plan.itemCands) {
     if (c.rule.group !== null && blocked.has(c.rule.group)) continue;
     let value = 0;
@@ -169,62 +195,172 @@ export function configProblem(plan, config) {
       for (const share of c.shares[k]) value += Math.min(price, share + stSum[j]) - stOnly[j];
     });
     if (value > 0) {
-      cands.push({ id: c.id, rank: c.rule.rank, rule: c.rule.id, group: c.rule.group, use: c.use, size: c.size, value });
+      cands.push({
+        id: c.id,
+        rank: c.rule.rank,
+        rule: c.rule.id,
+        group: c.rule.group,
+        use: c.use,
+        unitsKey: c.unitsKey,
+        size: c.size,
+        value,
+      });
     }
   }
-
-  // Once item savings reach `cap`, the order discount already takes the total
-  // to zero; more item saving can't lower it, so ties there go to the tie-break.
-  const base = sum(table.skus.map((s, j) => s.qty * stOnly[j]));
-  const cap = table.gross - base - sum(orders.map((o) => o.discount));
+  const full = cands; // before dominance, for the exhaustive reference in tests
+  cands = dropDominated(cands);
 
   return {
     config,
     stack,
-    orders,
+    stackOrders,
     stSum,
     stOnly,
-    base,
-    search: { counts: table.skus.map((s) => s.qty), cands, blocked, cap },
+    base: sum(table.skus.map((s, j) => s.qty * stOnly[j])),
+    full,
+    search: { counts: table.skus.map((s) => s.qty), cands, blocked },
   };
 }
 
-/** Scores a search result for one config so configs can be compared. */
-export function solution(plan, problem, value, mult) {
-  const { table } = plan;
-  const itemSaving = problem.base + value;
-  const orderDiscount = Math.min(sum(problem.orders.map((o) => o.discount)), table.gross - itemSaving);
-  const total = table.gross - itemSaving - orderDiscount;
-
-  // Tie-break keys (see solver.js): applications per rank, then the choice vector.
-  const perRank = new Map();
-  const bump = (rank, k) => perRank.set(rank, (perRank.get(rank) ?? 0) + k);
-  for (const [id, k] of mult) bump(plan.itemCands[id].rule.rank, k);
-  for (const x of problem.stack) bump(x.rule.rank, 1);
-  for (const x of problem.orders) bump(x.rule.rank, 1);
-  const key = [
-    ...problem.config.on.map((b) => (b ? 1 : 0)),
-    ...plan.choiceOrders.map((_, i) => (i === problem.config.order ? 1 : 0)),
-    ...plan.itemCands.map((c) => mult.get(c.id) ?? 0),
-  ];
-  return { problem, mult, total, perRank, key };
+/**
+ * A group only constrains the search if two different rules among the
+ * candidates use it; otherwise it's dropped. Then, among candidates that use
+ * exactly the same units and have no group, only the best one can ever be in
+ * an optimal solution: swapping any other for it keeps every unit and group
+ * free and gives a larger value, or the same value with a better-ranked rule.
+ * So the rest go. On a typical cart this removes most per-unit candidates,
+ * since several percent/fixed rules usually target the same sku.
+ */
+function dropDominated(cands) {
+  const rulesInGroup = new Map();
+  for (const c of cands) {
+    if (c.group === null) continue;
+    if (!rulesInGroup.has(c.group)) rulesInGroup.set(c.group, new Set());
+    rulesInGroup.get(c.group).add(c.rule);
+  }
+  const best = new Map();
+  const out = [];
+  for (const c of cands) {
+    const group = c.group !== null && rulesInGroup.get(c.group).size > 1 ? c.group : null;
+    const cand = group === c.group ? c : { ...c, group };
+    if (group !== null) {
+      out.push(cand);
+      continue;
+    }
+    const key = cand.unitsKey;
+    const prev = best.get(key);
+    if (prev === undefined || cand.value > prev.value || (cand.value === prev.value && cand.rank < prev.rank)) {
+      best.set(key, cand);
+    }
+  }
+  return [...out, ...best.values()].sort((a, b) => a.id - b.id);
 }
 
 /**
- * Negative if `a` is the better solution. Lower total wins; on a tie the
- * applied-rule lists are compared (more applications of better-ranked rules
- * win), then the choice vector. It's an explicit order, not an accident of
- * search order, so it keeps holding when the pruning changes.
+ * The item part of a config's answer, scored once per config. The order-level
+ * rules are layered on per option by `solution`, which then costs only
+ * O(order rules) instead of a pass over every candidate.
+ */
+export function scoreItems(plan, problem, value, mult) {
+  const counts = new Map();
+  const bump = (rank, k) => counts.set(rank, (counts.get(rank) ?? 0) + k);
+  for (const [id, k] of mult) bump(plan.itemCands[id].rule.rank, k);
+  for (const x of problem.stack) bump(x.rule.rank, 1);
+  return {
+    problem,
+    mult,
+    itemSaving: problem.base + value,
+    perRank: [...counts].sort((a, b) => a[0] - b[0]), // [rank, applications], by rank
+    toggleRanks: plan.toggles.flatMap((x, i) => (problem.config.on[i] ? [x.rule.rank] : [])),
+    multKey: plan.itemCands.map((c) => mult.get(c.id) ?? 0),
+  };
+}
+
+/**
+ * Scores one candidate answer: a config's scored item solution plus a choice
+ * of non-stackable order rule (index into plan.choiceOrders, -1 for none).
+ */
+export function solution(plan, items, order) {
+  const { problem, itemSaving } = items;
+  const orders = order >= 0 ? [...problem.stackOrders, plan.choiceOrders[order]].sort(byRank) : problem.stackOrders;
+
+  // Order-level rules in rank order, each limited to what is still left. One
+  // that saves nothing doesn't count as an application.
+  let room = plan.table.gross - itemSaving;
+  const orderRanks = [];
+  for (const o of orders) {
+    const d = Math.min(o.discount, room);
+    room -= d;
+    if (d > 0) orderRanks.push(o.rule.rank);
+  }
+
+  return {
+    problem,
+    mult: items.mult,
+    orders,
+    total: room,
+    itemSaving,
+    perRank: orderRanks.length === 0 ? items.perRank : mergeRanks(items.perRank, orderRanks),
+    choiceRanks: order >= 0 ? insertSorted(items.toggleRanks, plan.choiceOrders[order].rule.rank) : items.toggleRanks,
+    multKey: items.multKey,
+  };
+}
+
+// Order rules and item rules are different rules, so their ranks never collide.
+function mergeRanks(pairs, ranks) {
+  const out = [];
+  let i = 0;
+  for (const r of ranks) {
+    while (i < pairs.length && pairs[i][0] < r) out.push(pairs[i++]);
+    out.push([r, 1]);
+  }
+  while (i < pairs.length) out.push(pairs[i++]);
+  return out;
+}
+
+function insertSorted(list, x) {
+  const at = list.findIndex((v) => v > x);
+  return at < 0 ? [...list, x] : [...list.slice(0, at), x, ...list.slice(at)];
+}
+
+/**
+ * Negative if `a` is the better solution. It's an explicit order, not an
+ * accident of search order, so it keeps holding when the pruning changes:
+ *
+ *  1. lower total;
+ *  2. if both totals are zero (an order discount covers whatever is left),
+ *     the larger item saving: the order discount is then needed least;
+ *  3. the applied-rule lists: more applications of better-ranked rules;
+ *  4. fewer group-only choices (don't hold a group for a rule that adds
+ *     nothing), then better-ranked ones;
+ *  5. the multiplicity vector, larger first.
+ *
+ * Within one config, 1-2 reduce to "largest item saving", so each config's
+ * search is a plain maximisation that splits cleanly into components.
  */
 export function compareSolutions(a, b) {
   if (a.total !== b.total) return a.total - b.total;
-  const ranks = [...new Set([...a.perRank.keys(), ...b.perRank.keys()])].sort((x, y) => x - y);
-  for (const r of ranks) {
-    const ca = a.perRank.get(r) ?? 0;
-    const cb = b.perRank.get(r) ?? 0;
+  if (a.total === 0 && a.itemSaving !== b.itemSaving) return b.itemSaving - a.itemSaving;
+
+  const pa = a.perRank;
+  const pb = b.perRank;
+  let i = 0;
+  let j = 0;
+  while (i < pa.length || j < pb.length) {
+    const ra = i < pa.length ? pa[i][0] : Infinity;
+    const rb = j < pb.length ? pb[j][0] : Infinity;
+    const r = Math.min(ra, rb);
+    const ca = ra === r ? pa[i++][1] : 0;
+    const cb = rb === r ? pb[j++][1] : 0;
     if (ca !== cb) return cb - ca;
   }
-  for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return b.key[i] - a.key[i];
+
+  const ka = a.choiceRanks;
+  const kb = b.choiceRanks;
+  if (ka.length !== kb.length) return ka.length - kb.length;
+  for (let k = 0; k < ka.length; k++) if (ka[k] !== kb[k]) return ka[k] - kb[k];
+
+  for (let k = 0; k < a.multKey.length; k++) if (a.multKey[k] !== b.multKey[k]) return b.multKey[k] - a.multKey[k];
   return 0;
 }
 
@@ -281,11 +417,11 @@ export function finalize(plan, best, budget) {
   // 3. Order-level rules in rank order, never taking the order below zero.
   let room = table.gross - itemTotal;
   let orderTotal = 0;
-  for (const o of problem.orders) {
+  for (const o of best.orders) {
     const d = Math.min(o.discount, room);
     room -= d;
     orderTotal += d;
-    entry(o.rule).saving += d;
+    if (d > 0) entry(o.rule).saving += d; // a rule with nothing left to take isn't applied
   }
 
   // 4. Spread the order discount over the lines in request order, weighted by

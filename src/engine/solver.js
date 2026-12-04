@@ -28,12 +28,10 @@ function ceilDiv(a, b) {
  * @param {{id:number, rank:number, rule:string, group:string|null, use:number[][], size:number, value:number}[]} problem.cands
  *        candidate applications, all with value > 0
  * @param {Map<string,string>} problem.blocked  exclusivity groups already owned by another rule
- * @param {number} [problem.cap]  value past which the total can't drop any further (an order
- *        discount already takes the order to zero); values are compared as min(value, cap)
  * @param {{nodes:number, limit:number, exhausted:boolean}} budget  shared by every search in a quote
  *
  * Returns the best solution under this order:
- *   1. larger min(value, cap);
+ *   1. larger value;
  *   2. the applied-rule list, one entry per application sorted by rank: at the
  *      first difference the better-ranked rule wins, and a list that extends
  *      the other wins (the same as comparing application counts rank by rank);
@@ -41,15 +39,13 @@ function ceilDiv(a, b) {
  * Branches are pruned only when they cannot even tie the incumbent, so this
  * order holds no matter how the search is ordered or pruned.
  *
- * @returns {{ value: number, mult: Map<number, number> }}  value is the real (uncapped) value
- *          of the winning solution; mult: candidate id -> times applied
+ * @returns {{ value: number, mult: Map<number, number> }}  mult: candidate id -> times applied
  */
 export function solve(problem, budget) {
   const cands = [...problem.cands].sort(searchOrder);
   const n = cands.length;
   const m = problem.counts.length;
   const counts = problem.counts.slice();
-  const cap = Math.max(0, problem.cap ?? Infinity);
   if (n === 0) return { value: 0, mult: new Map() };
 
   // Ranks present, compacted, for the tie-break counts.
@@ -125,8 +121,7 @@ export function solve(problem, budget) {
     }
   };
 
-  // inc.value is capped (what the comparison uses); inc.real is the solution's actual value.
-  const inc = { value: NEG, real: 0, mult: new Int32Array(n), rankCount: new Int32Array(ranks.length) };
+  const inc = { value: NEG, mult: new Int32Array(n), rankCount: new Int32Array(ranks.length) };
   const tieBetter = () => {
     for (let r = 0; r < rankCount.length; r++) {
       if (rankCount[r] !== inc.rankCount[r]) return rankCount[r] > inc.rankCount[r];
@@ -136,11 +131,9 @@ export function solve(problem, budget) {
     }
     return false;
   };
-  const offer = (real) => {
-    const value = Math.min(real, cap);
+  const offer = (value) => {
     if (value > inc.value || (value === inc.value && tieBetter())) {
       inc.value = value;
-      inc.real = real;
       inc.mult.set(mult);
       inc.rankCount.set(rankCount);
     }
@@ -161,10 +154,19 @@ export function solve(problem, budget) {
     while (taken.length) undo(taken.pop());
   }
 
+  // Memo: an upper bound on the best value still reachable from a state
+  // (position, remaining counts, group owners). After a state is fully
+  // searched, everything it pruned was worth less than the incumbent, so
+  // max(best found, incumbent - prefix - 1) bounds it. A later visit that
+  // needs more than that can be cut straight away.
+  const groupList = [...new Set(cands.map((c) => c.group).filter((g) => g !== null))].sort();
+  const stateKey = (i) => `${i}|${counts.join(",")}|${groupList.map((g) => owner.get(g) ?? "").join(",")}`;
+  const memo = new Map();
+
   // Depth-first: at position i either apply candidate i once more (stay at i)
   // or move on to i + 1. Explicit stack, so depth is never a problem.
   // Frame phases: 0 enter, 1 back from "apply", 2 back from "move on".
-  const stack = [{ i: 0, value: 0, phase: 0, best: NEG }];
+  const stack = [{ i: 0, value: 0, phase: 0, best: NEG, key: "" }];
   let ret = NEG;
   while (stack.length > 0) {
     const f = stack[stack.length - 1];
@@ -187,13 +189,20 @@ export function solve(problem, budget) {
         stack.pop();
         continue;
       }
+      f.key = stateKey(f.i);
+      const known = memo.get(f.key);
+      if (known !== undefined && known < inc.value - f.value) {
+        ret = NEG;
+        stack.pop();
+        continue;
+      }
       if (fits(cands[f.i])) {
         apply(f.i);
         f.phase = 1;
-        stack.push({ i: f.i, value: f.value + cands[f.i].value, phase: 0, best: NEG });
+        stack.push({ i: f.i, value: f.value + cands[f.i].value, phase: 0, best: NEG, key: "" });
       } else {
         f.phase = 2;
-        stack.push({ i: f.i + 1, value: f.value, phase: 0, best: NEG });
+        stack.push({ i: f.i + 1, value: f.value, phase: 0, best: NEG, key: "" });
       }
     } else if (f.phase === 1) {
       undo(f.i);
@@ -204,9 +213,14 @@ export function solve(problem, budget) {
         continue;
       }
       f.phase = 2;
-      stack.push({ i: f.i + 1, value: f.value, phase: 0, best: NEG });
+      stack.push({ i: f.i + 1, value: f.value, phase: 0, best: NEG, key: "" });
     } else {
       if (ret !== NEG) f.best = Math.max(f.best, ret);
+      if (!budget.exhausted) {
+        const ub = Math.max(f.best, inc.value - f.value - 1);
+        const old = memo.get(f.key);
+        memo.set(f.key, old === undefined ? ub : Math.min(old, ub));
+      }
       ret = f.best;
       stack.pop();
     }
@@ -214,5 +228,5 @@ export function solve(problem, budget) {
 
   const out = new Map();
   for (const i of canon) if (inc.mult[i] > 0) out.set(cands[i].id, inc.mult[i]);
-  return { value: inc.real, mult: out };
+  return { value: inc.value, mult: out };
 }

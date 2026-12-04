@@ -92,9 +92,11 @@ describe("priceCart", () => {
     expect(r.trace.rejected).toEqual([{ rule: "Y-FIXED", reason: "worse_total" }]);
   });
 
-  it("breaks ties at a zero total with the rule list, not with the item saving", () => {
-    // Any choice ends at 0, because the order voucher covers the rest. HALF ranks
-    // better than BUNDLE, so it should be the one on the receipt.
+  it("at a zero total prefers the larger item saving, and drops an order rule with nothing left to take", () => {
+    // Every choice ends at 0 because the voucher covers whatever is left. The
+    // amended tie-break keeps the strongest item deal (BUNDLE, 100) rather than
+    // the better-ranked HALF (10) plus 90 of voucher, and the voucher, which then
+    // saves nothing, is not applied.
     const rs = compileRuleSet(1, {
       rules: [
         { id: "VOUCHER", type: "order_threshold", minSubtotal: 0, amount: 100, priority: 2 },
@@ -104,9 +106,10 @@ describe("priceCart", () => {
     });
     const r = priceCart(rs, { lines: [line("a", "x", 100)] }, {});
     expect(r.total).toBe(0);
-    expect(r.trace.applied).toEqual([
-      { rule: "VOUCHER", units: [], saving: 90 },
-      { rule: "HALF", units: ["a#1"], saving: 10 },
+    expect(r.trace.applied).toEqual([{ rule: "BUNDLE", units: ["a#1"], saving: 100 }]);
+    expect(r.trace.rejected).toEqual([
+      { rule: "VOUCHER", reason: "worse_total" },
+      { rule: "HALF", reason: "worse_total" },
     ]);
   });
 
@@ -140,5 +143,18 @@ describe("priceCart", () => {
     // node budget, not a clock: an exhausted search still replays identically
     expect(JSON.stringify(priceCart(rs, c, {}, { nodeBudget: 25 }))).toBe(JSON.stringify(cut));
     expect(cut.trace.rejected.some((r) => r.reason === "budget_exhausted")).toBe(true);
+  });
+
+  it("falls back to price windows on a huge buy_x_get_y and flags the result as not proven optimal", () => {
+    const rs = compileRuleSet(1, { rules: [{ id: "B3G1", type: "buy_x_get_y", target: { category: "c" }, buy: 3, get: 1 }] });
+    // 16 skus x 2 units: 3620 multisets of 4, well past the cap.
+    const lines = Array.from({ length: 16 }, (_, i) => line(`s${String(i).padStart(2, "0")}`, "c", 100 * (1 + ((i * 7) % 11)), 2));
+    const r = priceCart(rs, { lines }, {});
+
+    // For a single rule, sort-and-group is optimal: in descending price order every 4th unit is free.
+    const prices = lines.flatMap((l) => new Array(l.qty).fill(l.unitPrice)).sort((a, b) => b - a);
+    const free = prices.filter((_, i) => i % 4 === 3).reduce((s, p) => s + p, 0);
+    expect(r.trace.budgetExhausted).toBe(true);
+    expect(r.total).toBe(r.subtotal - free);
   });
 });
